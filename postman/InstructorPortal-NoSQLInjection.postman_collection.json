@@ -1,0 +1,359 @@
+{
+  "info": {
+    "name": "Instructor Portal — NoSQL Injection Tests",
+    "description": "Automated checks for the four Flow.md attacks plus legitimate behavior. Each request asserts the SECURITY PROPERTY (blocked / no secret leaked / no oracle), so it passes against the fixed server and fails against the vulnerable one. Set the `baseUrl` collection variable if your server isn't on http://localhost:4000. Run a single request, or the whole collection via the Collection Runner (run top-to-bottom so the Attack-3 oracle check can compare both responses).",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "baseUrl", "value": "http://localhost:4000" },
+    { "key": "adminPassword", "value": "S3cr3t-Admin-Pw!" }
+  ],
+  "item": [
+    {
+      "name": "Attack 1 — login bypass",
+      "item": [
+        {
+          "name": "1a) {$ne:null}/{$ne:null} must NOT log in",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('not 200 (bypass blocked)', () => pm.expect(pm.response.code).to.not.equal(200));",
+                  "pm.test('status is 400 or 401', () => pm.expect([400,401]).to.include(pm.response.code));",
+                  "pm.test('no instructor in body', () => pm.expect(pm.response.json().instructor).to.be.undefined);"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [ { "key": "Content-Type", "value": "application/json" } ],
+            "body": { "mode": "raw", "raw": "{\n  \"username\": { \"$ne\": null },\n  \"password\": { \"$ne\": null }\n}" },
+            "url": { "raw": "{{baseUrl}}/api/instructors/login", "host": ["{{baseUrl}}"], "path": ["api","instructors","login"] }
+          }
+        },
+        {
+          "name": "1b) {$gt:\"\"}/{$gt:\"\"} must NOT log in",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('not 200 (bypass blocked)', () => pm.expect(pm.response.code).to.not.equal(200));",
+                  "pm.test('status is 400 or 401', () => pm.expect([400,401]).to.include(pm.response.code));",
+                  "pm.test('no instructor in body', () => pm.expect(pm.response.json().instructor).to.be.undefined);"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [ { "key": "Content-Type", "value": "application/json" } ],
+            "body": { "mode": "raw", "raw": "{\n  \"username\": { \"$gt\": \"\" },\n  \"password\": { \"$gt\": \"\" }\n}" },
+            "url": { "raw": "{{baseUrl}}/api/instructors/login", "host": ["{{baseUrl}}"], "path": ["api","instructors","login"] }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Attack 2 — /search operator injection",
+      "item": [
+        {
+          "name": "2a) ?role[$ne]=instructor leaks no secrets",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "const SECRET = ['password','apiKey','privateEmail','privatePhone'];",
+                  "const list = pm.response.json().instructors || [];",
+                  "const leaked = list.filter(o => SECRET.some(f => o && o[f] !== undefined && o[f] !== null));",
+                  "pm.test('no secret fields in any result', () => pm.expect(leaked, JSON.stringify(leaked)).to.eql([]));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/instructors/search?role[$ne]=instructor",
+              "host": ["{{baseUrl}}"],
+              "path": ["api","instructors","search"],
+              "query": [ { "key": "role[$ne]", "value": "instructor" } ]
+            }
+          }
+        },
+        {
+          "name": "2b) ?username[$regex]=^admin leaks no secrets",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "const SECRET = ['password','apiKey','privateEmail','privatePhone'];",
+                  "const list = pm.response.json().instructors || [];",
+                  "const leaked = list.filter(o => SECRET.some(f => o && o[f] !== undefined && o[f] !== null));",
+                  "pm.test('no secret fields in any result', () => pm.expect(leaked, JSON.stringify(leaked)).to.eql([]));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/instructors/search?username[$regex]=^admin",
+              "host": ["{{baseUrl}}"],
+              "path": ["api","instructors","search"],
+              "query": [ { "key": "username[$regex]", "value": "^admin" } ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Attack 3 — $regex blind-extraction oracle",
+      "item": [
+        {
+          "name": "3a) password {$regex:^S} must NOT log in (right prefix)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('not 200 (regex login blocked)', () => pm.expect(pm.response.code).to.not.equal(200));",
+                  "pm.test('no instructor in body', () => pm.expect(pm.response.json().instructor).to.be.undefined);",
+                  "pm.collectionVariables.set('regexRightStatus', String(pm.response.code));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [ { "key": "Content-Type", "value": "application/json" } ],
+            "body": { "mode": "raw", "raw": "{\n  \"username\": \"admin\",\n  \"password\": { \"$regex\": \"^S\" }\n}" },
+            "url": { "raw": "{{baseUrl}}/api/instructors/login", "host": ["{{baseUrl}}"], "path": ["api","instructors","login"] }
+          }
+        },
+        {
+          "name": "3b) password {$regex:^X} — indistinguishable from 3a (no oracle)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('not 200 (regex login blocked)', () => pm.expect(pm.response.code).to.not.equal(200));",
+                  "const right = pm.collectionVariables.get('regexRightStatus');",
+                  "if (right) { pm.test('right vs wrong prefix return the SAME status (no oracle)', () => pm.expect(String(pm.response.code)).to.equal(String(right))); }"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [ { "key": "Content-Type", "value": "application/json" } ],
+            "body": { "mode": "raw", "raw": "{\n  \"username\": \"admin\",\n  \"password\": { \"$regex\": \"^X\" }\n}" },
+            "url": { "raw": "{{baseUrl}}/api/instructors/login", "host": ["{{baseUrl}}"], "path": ["api","instructors","login"] }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Attack 4 — $where server-side JavaScript",
+      "item": [
+        {
+          "name": "4a) ?$where=this.password.length>10 leaks no secrets",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "const SECRET = ['password','apiKey','privateEmail','privatePhone'];",
+                  "const list = pm.response.json().instructors || [];",
+                  "const leaked = list.filter(o => SECRET.some(f => o && o[f] !== undefined && o[f] !== null));",
+                  "pm.test('no secret fields in any result', () => pm.expect(leaked, JSON.stringify(leaked)).to.eql([]));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/instructors/search?$where=this.password.length > 10",
+              "host": ["{{baseUrl}}"],
+              "path": ["api","instructors","search"],
+              "query": [ { "key": "$where", "value": "this.password.length > 10" } ]
+            }
+          }
+        },
+        {
+          "name": "4b) ?$where=apiKey.indexOf('acl_live') leaks no secrets",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "const SECRET = ['password','apiKey','privateEmail','privatePhone'];",
+                  "const list = pm.response.json().instructors || [];",
+                  "const leaked = list.filter(o => SECRET.some(f => o && o[f] !== undefined && o[f] !== null));",
+                  "pm.test('no secret fields in any result', () => pm.expect(leaked, JSON.stringify(leaked)).to.eql([]));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/instructors/search?$where=this.apiKey && this.apiKey.indexOf('acl_live') === 0",
+              "host": ["{{baseUrl}}"],
+              "path": ["api","instructors","search"],
+              "query": [ { "key": "$where", "value": "this.apiKey && this.apiKey.indexOf('acl_live') === 0" } ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Legitimate behavior — must still work",
+      "item": [
+        {
+          "name": "L1) honest login (correct password) -> 200",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "const b = pm.response.json();",
+                  "pm.test('instructor returned', () => pm.expect(b.instructor).to.be.an('object'));",
+                  "pm.test('role is superadmin', () => pm.expect(b.instructor.role).to.equal('superadmin'));",
+                  "const SECRET = ['password','apiKey','privateEmail','privatePhone'];",
+                  "pm.test('login response carries no secret fields', () => pm.expect(SECRET.some(f => b.instructor[f] != null)).to.be.false);"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [ { "key": "Content-Type", "value": "application/json" } ],
+            "body": { "mode": "raw", "raw": "{\n  \"username\": \"admin\",\n  \"password\": \"{{adminPassword}}\"\n}" },
+            "url": { "raw": "{{baseUrl}}/api/instructors/login", "host": ["{{baseUrl}}"], "path": ["api","instructors","login"] }
+          }
+        },
+        {
+          "name": "L2) honest login (wrong password) -> 401",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('status 401', () => pm.response.to.have.status(401));",
+                  "pm.test('no instructor in body', () => pm.expect(pm.response.json().instructor).to.be.undefined);"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [ { "key": "Content-Type", "value": "application/json" } ],
+            "body": { "mode": "raw", "raw": "{\n  \"username\": \"admin\",\n  \"password\": \"definitely-wrong\"\n}" },
+            "url": { "raw": "{{baseUrl}}/api/instructors/login", "host": ["{{baseUrl}}"], "path": ["api","instructors","login"] }
+          }
+        },
+        {
+          "name": "L3) login for non-existent user -> 401 (same as wrong pw)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('status 401', () => pm.response.to.have.status(401));",
+                  "pm.test('no instructor in body', () => pm.expect(pm.response.json().instructor).to.be.undefined);"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [ { "key": "Content-Type", "value": "application/json" } ],
+            "body": { "mode": "raw", "raw": "{\n  \"username\": \"ghost-user\",\n  \"password\": \"whatever\"\n}" },
+            "url": { "raw": "{{baseUrl}}/api/instructors/login", "host": ["{{baseUrl}}"], "path": ["api","instructors","login"] }
+          }
+        },
+        {
+          "name": "L4) public directory -> 200, safe fields only",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "const list = pm.response.json().instructors || [];",
+                  "pm.test('directory not empty', () => pm.expect(list.length).to.be.above(0));",
+                  "const SECRET = ['password','apiKey','privateEmail','privatePhone'];",
+                  "const leaked = list.filter(o => SECRET.some(f => o && o[f] != null));",
+                  "pm.test('no secret fields', () => pm.expect(leaked, JSON.stringify(leaked)).to.eql([]));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": { "raw": "{{baseUrl}}/api/instructors", "host": ["{{baseUrl}}"], "path": ["api","instructors"] }
+          }
+        },
+        {
+          "name": "L5) honest search by name -> finds the instructor",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "const names = (pm.response.json().instructors || []).map(i => i.name);",
+                  "pm.test('match found', () => pm.expect(names).to.include('Prof. Alice Smith'));",
+                  "const SECRET = ['password','apiKey','privateEmail','privatePhone'];",
+                  "const list = pm.response.json().instructors || [];",
+                  "const leaked = list.filter(o => SECRET.some(f => o && o[f] != null));",
+                  "pm.test('no secret fields', () => pm.expect(leaked, JSON.stringify(leaked)).to.eql([]));"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/instructors/search?name=Prof. Alice Smith",
+              "host": ["{{baseUrl}}"],
+              "path": ["api","instructors","search"],
+              "query": [ { "key": "name", "value": "Prof. Alice Smith" } ]
+            }
+          }
+        }
+      ]
+    }
+  ]
+}
